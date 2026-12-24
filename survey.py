@@ -118,7 +118,7 @@ async def read_resp(reader, timeout):
     return bytes(buf)
 
 
-async def probe_port(ip, port, sem, timeout, ctx):
+async def probe_port(ip, port, sem, timeout, ctx, read_timeout=2.0):
     async with sem:
         writer = None
         der = b""
@@ -141,7 +141,7 @@ async def probe_port(ip, port, sem, timeout, ctx):
                 await asyncio.wait_for(writer.drain(), 0.5)
             except Exception:
                 pass
-            data = await read_resp(reader, timeout)
+            data = await read_resp(reader, min(timeout, read_timeout))
         except Exception:
             pass
         finally:
@@ -204,7 +204,7 @@ async def selfcheck(ctx, conc, timeout):
     for attempt in range(3):
         res = []
         for ip in CONTROLS:
-            der, data = await probe_port(ip, 443, sem, timeout, ctx)
+            der, data = await probe_port(ip, 443, sem, timeout, ctx, 3.0)
             res.append((ip, bool(der) and bool(CERT_RE.search(der.lower())), len(der), bool(data)))
         log("SELFCHECK attempt=%d %s" % (attempt + 1, json.dumps(res)))
         if all(r[1] for r in res):
@@ -252,8 +252,8 @@ async def run(args):
         async def one(ip):
             nonlocal b_hits, b_ok80, b_ok443
             (d80, r80), (d443, r443) = await asyncio.gather(
-                probe_port(ip, 80, sem80, args.timeout, ctx),
-                probe_port(ip, 443, sem443, args.timeout, ctx),
+                probe_port(ip, 80, sem80, args.timeout, ctx, args.read_timeout),
+                probe_port(ip, 443, sem443, args.timeout, ctx, args.read_timeout),
             )
             if r80:
                 b_ok80 += 1
@@ -301,8 +301,9 @@ def main():
     ap.add_argument("--groups", type=int, default=1)
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--total", type=int, default=1)
-    ap.add_argument("--conc", type=int, default=180)
+    ap.add_argument("--conc", type=int, default=200)
     ap.add_argument("--timeout", type=float, default=8.0)
+    ap.add_argument("--read-timeout", type=float, default=2.0)
     ap.add_argument("--out", default="hits.jsonl")
     ap.add_argument("--blocks-out", default="")
     args = ap.parse_args()
